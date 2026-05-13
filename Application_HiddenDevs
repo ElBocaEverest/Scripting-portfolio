@@ -1,0 +1,377 @@
+-- Discord: elbocarrochista | Roblox: ElBocaEverest
+
+
+-- This is a combat system which includes dashes and attacking.
+--[[Controls:
+	
+	Double tap W: front dash
+	Double tap S: backwards dash.
+	Q: left dash
+	E: right dash
+	
+	Left click: attack (click repeatedly for combo)
+
+]]
+
+
+-- This code is part of local script inside StarterPlayerScripts
+
+
+-- Getting important things for the system:
+
+local replicatedStorage = game:GetService("ReplicatedStorage")
+local userInputService = game:GetService("UserInputService")
+local tweenService = game:GetService("TweenService")
+
+
+-- Getting player related things:
+
+local player = game.Players.LocalPlayer
+
+local character
+
+local humanoid
+local rootPart
+local animator
+
+local uiStamina
+
+-- Animations for M1 attacks:
+
+local trackFirstM1
+local trackSecondM1
+local trackThirdM1
+
+
+-- Animations for dodges:
+
+local trackLeftDodge
+local trackRightDodge
+local trackFrontDodge
+local trackBackDodge
+
+
+-- Hitboxes:
+
+local list = {}
+
+
+local function createHitboxes(hitboxParent)
+
+	local hitbox = Instance.new("Part") -- Here it creates a part and changes its properties, the same logic when creating the WeldConstraint.
+	hitbox.Name = "Hitbox"
+	hitbox.Transparency = 1
+	hitbox.Color = Color3.new(1, 0, 0)
+	hitbox.Size = Vector3.new(1.2, 1.3, 1.2)
+	hitbox.Anchored = false
+	hitbox.CanCollide = false
+	hitbox.Massless = true
+	hitbox.Parent = hitboxParent
+	hitbox.CFrame = hitboxParent.CFrame * CFrame.new(0, -1, 0) -- Makes the hitbox to be a little bit lower from their parent.
+	table.insert(list, hitbox)
+
+	local weld = Instance.new("WeldConstraint") -- Makes the hitbox move together with their parent.
+	weld.Parent = hitbox
+	weld.Part0 = hitboxParent
+	weld.Part1 = hitbox
+
+end
+
+
+local function setupCharacter(newCharacter) -- Makes sure everything works even if the player dies.
+	
+	table.clear(list) -- To avoid making the list infinite if the player keeps dying.
+	
+	-- Assigning values:
+	
+	character = newCharacter
+	humanoid = newCharacter:WaitForChild("Humanoid")
+	rootPart = newCharacter:WaitForChild("HumanoidRootPart")
+	animator = humanoid:WaitForChild("Animator")
+	uiStamina = player:WaitForChild("PlayerGui"):WaitForChild("StaminaGui"):WaitForChild("StaminaFrame")
+
+	trackFirstM1 = animator:LoadAnimation(replicatedStorage:WaitForChild("FirstM1"))
+	trackSecondM1 = animator:LoadAnimation(replicatedStorage:WaitForChild("SecondM1"))
+	trackThirdM1 = animator:LoadAnimation(replicatedStorage:WaitForChild("ThirdM1"))
+
+	trackLeftDodge = animator:LoadAnimation(replicatedStorage:WaitForChild("LeftDodge"))
+	trackRightDodge = animator:LoadAnimation(replicatedStorage:WaitForChild("RightDodge"))
+	trackFrontDodge = animator:LoadAnimation(replicatedStorage:WaitForChild("FrontDodge"))
+	trackBackDodge = animator:LoadAnimation(replicatedStorage:WaitForChild("BackDodge"))
+	
+	-- Here, it creates the hitboxes:
+	
+	local leftArm = newCharacter:WaitForChild("Left Arm")
+	local rightArm = newCharacter:WaitForChild("Right Arm")
+	local rightLeg = newCharacter:WaitForChild("Right Leg")
+	
+	createHitboxes(leftArm)
+	createHitboxes(rightArm)
+	createHitboxes(rightLeg)
+	
+end
+
+
+if player.Character then
+	
+	setupCharacter(player.Character)
+	
+end
+
+player.CharacterAdded:Connect(setupCharacter)
+
+
+-- Stamina System starts here:
+
+local dashPower = 150 
+
+local canDash = true
+
+local stamina = 100
+
+local lastKeyPressed
+
+
+local function updateUi()
+	
+	local percentage = stamina / 100 * 0.33 -- This is to transform the stamina for the size of the stamina bar.
+	
+	local tween = tweenService:Create( -- This creates the animation.
+
+		uiStamina,
+		TweenInfo.new(
+
+			0.15,
+			Enum.EasingStyle.Sine,
+			Enum.EasingDirection.Out
+
+		), {Size = UDim2.new(percentage, 0, 0.05, 0)}
+	)
+
+	tween:Play() -- The animation gets played.
+
+end
+
+
+task.spawn(function() -- Stamina system.
+
+
+	while true do
+
+		task.wait(0.1) -- Checks every 0.1 seconds if the stamina is below 100.
+
+		if stamina < 100 then -- If it is below 100, regens 1 stamina every 0.05 seconds and tells the player via UI.
+
+			task.wait(0.05)
+
+			stamina = stamina + 1
+			
+			updateUi() -- The tweens get chained.
+
+		end
+
+	end
+
+end)
+
+
+local combo = 1
+local canCombo = true
+
+local pastTime = 0
+
+
+local function dashesFrontBack(sign, currentVelocity, animation, input) -- Function for the frontal and backwards dashes.
+	
+	dashPower = 150
+	
+	local currentTime = tick()
+	local result = currentTime - pastTime
+	
+	if humanoid.FloorMaterial == Enum.Material.Air then 
+
+		dashPower = 75
+
+	end
+	
+	if result <= 0.2 and input == lastKeyPressed then -- If the player presses the W or S quickly, does the respective dash.
+		
+		stamina = stamina - 30
+
+		task.spawn(updateUi)
+
+		canDash = false -- Here disables the ability of the player of doing dashes.
+		canCombo = false -- Here disables the ability of the player of using the m1 combo.
+
+		animation:Play()
+
+		rootPart.AssemblyLinearVelocity = (sign * dashPower) + Vector3.new(0, currentVelocity.Y, 0) -- Limits your movement while dash to avoid non-intented techs.
+
+		task.wait(1)
+
+		canCombo = true
+
+		task.wait(1)
+
+		canDash = true
+		
+		-- The player can use the combo after 1 second after the dash, and can use the dash again after 2 seconds.
+		
+	end
+	
+	pastTime = currentTime -- Saving information between inputs.
+	lastKeyPressed = input
+	
+end
+
+
+local function dashes(sign, currentVelocity, animation) -- Function for the left and right dashes.
+	
+	dashPower = 150
+	
+	if humanoid.FloorMaterial == Enum.Material.Air then -- Checks if the player is in the air so the dashPower gets reduced because the air has less friction than the floor, which affects the dash.
+
+		dashPower = 75
+
+	end
+	
+	
+	canCombo = false
+	canDash = false 
+
+	animation:Play()
+
+	stamina = stamina - 30
+	
+	task.spawn(updateUi)
+
+	rootPart.AssemblyLinearVelocity = (sign * dashPower) + Vector3.new(0, currentVelocity.Y, 0)
+
+	task.wait(1)
+	
+	canCombo = true
+	
+	task.wait(1)
+	
+	canDash = true
+	
+	-- The player can use the combo after 1 second after the dash, and can use the dash again after 2 seconds.
+	
+end
+
+
+local function m1Combo()
+	
+	local leftArmHitbox = list[1] -- Accessing the list.
+	local rightArmHitbox = list[2]
+	local rightLegHitbox = list[3]
+	
+	if combo == 1 and canCombo then -- Sets the next attack of the player to be the first M1 attack.
+		
+		canCombo = false
+		trackFirstM1:Play()
+		combo = 2 -- Sets the next attack of the player to be the second M1 attack.
+		canDash = false
+		
+		leftArmHitbox.Transparency = 0.5
+		
+		--Plays the animation and disables the ability of the player of doing dashes and doing combos.
+		
+		trackFirstM1.Stopped:Wait()
+		task.wait(0.2)
+		canCombo = true
+		canDash = true
+		
+		leftArmHitbox.Transparency = 1
+		
+		--Everything goes to normal but since combo is now 2, the next attack is the second M1 attack.
+		
+	elseif combo == 2 and canCombo then -- The same logic applies to the next elseif of the function.
+		
+		canCombo = false
+		trackSecondM1:Play()
+		combo = 3
+		canDash = false
+		
+		rightArmHitbox.Transparency = 0.5
+		
+		trackSecondM1.Stopped:Wait()
+		task.wait(0.2)
+		canCombo = true
+		canDash = true
+		
+		rightArmHitbox.Transparency = 1
+		
+	elseif combo == 3 and canCombo then
+		
+		canCombo = false
+		trackThirdM1:Play()
+		combo = 1
+		
+		rightLegHitbox.Transparency = 0.5
+		
+		trackThirdM1.Stopped:Wait()
+		
+		task.wait(0.2)
+		canCombo = true
+		canDash = true
+		
+		rightLegHitbox.Transparency = 1
+		
+	end
+	
+end
+
+
+-- Combat system:
+
+
+userInputService.InputBegan:Connect(function(input, gameProcessed)
+	
+	if not rootPart then return end -- Verifications to stop the script from breaking.
+	if not humanoid then return end
+	
+	
+	if gameProcessed then return end -- This is to make sure the input is not getting used for something else like chat.
+	
+	
+	
+	
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then -- If the player left clicked, calls the m1Combo function
+		
+		m1Combo()
+
+	elseif stamina >= 30 and canDash then -- Makes sure the player can do dashes.
+
+		local currentVelocity = rootPart.AssemblyLinearVelocity --Gets the current velocity of the HumanoidRootPart so gravity (Y axis) can still work even when the player dashes mid-air.
+
+
+		if input.KeyCode == Enum.KeyCode.Q then
+
+
+			dashes(-rootPart.CFrame.RightVector, currentVelocity, trackLeftDodge) -- Calls the function and gives the proper information and the "-" is to make the player go to the left with the dash.
+
+
+		elseif input.KeyCode == Enum.KeyCode.E then
+
+
+			dashes(rootPart.CFrame.RightVector, currentVelocity, trackRightDodge)
+
+
+		elseif input.KeyCode == Enum.KeyCode.W then
+			
+
+			dashesFrontBack(rootPart.CFrame.LookVector, currentVelocity, trackFrontDodge, input.KeyCode)
+
+
+		elseif input.KeyCode == Enum.KeyCode.S then
+			
+			
+			dashesFrontBack(-rootPart.CFrame.LookVector, currentVelocity, trackBackDodge, input.KeyCode)
+			
+
+		end
+		
+	end
+	
+end) 
